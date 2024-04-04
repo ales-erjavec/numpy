@@ -331,8 +331,9 @@ PyUFunc_On_Om(char **args, npy_intp const *dimensions, npy_intp const *steps, vo
     int nout = data->nout;
     PyObject *tocall = data->callable;
     char *ptrs[NPY_MAXARGS];
-    PyObject *arglist, *result;
+    PyObject *result;
     PyObject *in, **op;
+    PyObject *pyarg_stack[NPY_MAXARGS];
     npy_intp i, j, ntot;
 
     ntot = nin+nout;
@@ -341,22 +342,13 @@ PyUFunc_On_Om(char **args, npy_intp const *dimensions, npy_intp const *steps, vo
         ptrs[j] = args[j];
     }
     for(i = 0; i < n; i++) {
-        arglist = PyTuple_New(nin);
-        if (arglist == NULL) {
-            return;
-        }
-        for(j = 0; j < nin; j++) {
+        for (j = 0; j < nin; j++) {
             in = *((PyObject **)ptrs[j]);
             /* We allow NULL, but try to guarantee non-NULL to downstream */
             assert(in != NULL);
-            if (in == NULL) {
-                in = Py_None;
-            }
-            PyTuple_SET_ITEM(arglist, j, in);
-            Py_INCREF(in);
+            pyarg_stack[j] = in? in : Py_None;
         }
-        result = PyObject_CallObject(tocall, arglist);
-        Py_DECREF(arglist);
+        result = PyObject_Vectorcall(tocall, pyarg_stack, nin, NULL);
         if (result == NULL) {
             return;
         }
