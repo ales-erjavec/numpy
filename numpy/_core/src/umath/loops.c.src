@@ -330,13 +330,38 @@ PyUFunc_On_Om(char **args, npy_intp const *dimensions, npy_intp const *steps, vo
     int nin = data->nin;
     int nout = data->nout;
     PyObject *tocall = data->callable;
-    char *ptrs[NPY_MAXARGS];
     PyObject *result;
     PyObject *in, **op;
-    PyObject *pyarg_stack[NPY_MAXARGS];
+    # define _SMALL_STACK_SIZE 4
+    char *ptrs_stack_small[_SMALL_STACK_SIZE];
+    PyObject *pyargs_stack_small[_SMALL_STACK_SIZE];
+
     npy_intp i, j, ntot;
 
+    char **ptrs = ptrs_stack_small;
+    PyObject **pyargs = pyargs_stack_small;
+
     ntot = nin+nout;
+    /* Avoid allocations for small arg lists, use small stack buffer */
+    if (ntot > _SMALL_STACK_SIZE) {
+        ptrs = PyMem_RawMalloc(sizeof(char *) * ntot);
+        if (!ptrs) {
+            return;
+        }
+    }
+    if (nin > _SMALL_STACK_SIZE) {
+        pyargs = PyMem_RawMalloc(sizeof(PyObject *) * nin);
+        if (!pyargs) {
+            PyMem_RawFree(ptrs);
+            return;
+        }
+    }
+    /* Need to cleanup allocated memory on return */
+    #define CLEANUP_AND_RETURN do { \
+        if (ptrs != ptrs_stack_small) { PyMem_RawFree(ptrs); } \
+        if (pyargs != pyargs_stack_small ) { PyMem_RawFree(pyargs); } \
+        return; \
+    } while (0)
 
     for(j = 0; j < ntot; j++) {
         ptrs[j] = args[j];
@@ -346,11 +371,11 @@ PyUFunc_On_Om(char **args, npy_intp const *dimensions, npy_intp const *steps, vo
             in = *((PyObject **)ptrs[j]);
             /* We allow NULL, but try to guarantee non-NULL to downstream */
             assert(in != NULL);
-            pyarg_stack[j] = in? in : Py_None;
+            pyargs[j] = in? in : Py_None;
         }
-        result = PyObject_Vectorcall(tocall, pyarg_stack, nin, NULL);
+        result = PyObject_Vectorcall(tocall, pyargs, nin, NULL);
         if (result == NULL) {
-            return;
+            CLEANUP_AND_RETURN;
         }
         if (nout == 0  && result == Py_None) {
             /* No output expected, no output received, continue */
@@ -378,12 +403,16 @@ PyUFunc_On_Om(char **args, npy_intp const *dimensions, npy_intp const *steps, vo
         else {
             /* Mismatch between returns and expected outputs, exit */
             Py_DECREF(result);
+            CLEANUP_AND_RETURN;
             return;
         }
         for(j = 0; j < ntot; j++) {
             ptrs[j] += steps[j];
         }
     }
+    CLEANUP_AND_RETURN;
+    #undef CLEANUP_AND_RETURN
+    #undef _SMALL_STACK_SIZE
 }
 
 /*
