@@ -356,12 +356,6 @@ PyUFunc_On_Om(char **args, npy_intp const *dimensions, npy_intp const *steps, vo
             return;
         }
     }
-    /* Need to cleanup allocated memory on return */
-    #define CLEANUP_AND_RETURN do { \
-        if (ptrs != ptrs_stack_small) { PyMem_RawFree(ptrs); } \
-        if (pyargs != pyargs_stack_small ) { PyMem_RawFree(pyargs); } \
-        return; \
-    } while (0)
 
     for(j = 0; j < ntot; j++) {
         ptrs[j] = args[j];
@@ -375,7 +369,7 @@ PyUFunc_On_Om(char **args, npy_intp const *dimensions, npy_intp const *steps, vo
         }
         result = PyObject_Vectorcall(tocall, pyargs, nin, NULL);
         if (result == NULL) {
-            CLEANUP_AND_RETURN;
+            goto exit;
         }
         if (nout == 0  && result == Py_None) {
             /* No output expected, no output received, continue */
@@ -403,15 +397,20 @@ PyUFunc_On_Om(char **args, npy_intp const *dimensions, npy_intp const *steps, vo
         else {
             /* Mismatch between returns and expected outputs, exit */
             Py_DECREF(result);
-            CLEANUP_AND_RETURN;
-            return;
+            goto exit;
         }
         for(j = 0; j < ntot; j++) {
             ptrs[j] += steps[j];
         }
     }
-    CLEANUP_AND_RETURN;
-    #undef CLEANUP_AND_RETURN
+
+exit:
+    if (ptrs != ptrs_stack_small) {
+        PyMem_RawFree(ptrs);
+    }
+    if (pyargs != pyargs_stack_small ) {
+        PyMem_RawFree(pyargs);
+    }
     #undef _SMALL_STACK_SIZE
 }
 
