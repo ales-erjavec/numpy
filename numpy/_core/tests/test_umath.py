@@ -6,7 +6,7 @@ import sys
 import warnings
 from collections import namedtuple
 from fractions import Fraction
-from functools import reduce
+from functools import reduce, partial
 
 import pytest
 
@@ -4489,6 +4489,69 @@ class TestSubclass:
 
 
 class TestFrompyfunc:
+
+    def test_nargs(self):
+        def add_2_1(a, b):
+            return a + b
+
+        def add_2_2(a, b):
+            return a + 1, b + 1
+
+        def add_3_1(a, b, c):
+            return a + b + c
+
+        def add_3_2(a, b, c):
+            return a + c, b + c
+
+        def add_4_1(a, b, c, d):
+            return a + b + c + d
+
+        def add_8_4(a, b, c, d, e, f, g, h):
+            return (a + b), (c + d), (e + f), (g + h)
+
+        add_2_1_ufunc = np.frompyfunc(add_2_1, nin=2, nout=1)
+        assert_equal(add_2_1_ufunc(1, 2), 3)
+        assert_equal(add_2_1_ufunc([1, 2], [3, 4]), [4, 6])
+
+        # Test with nin + nout == {4, 5} with/without multi output
+        # The PyUFunc_On_Om has small stack optimization for nin + nout > 5
+        # so test all code paths around boundary
+        add_3_1_ufunc = np.frompyfunc(add_3_1, nin=3, nout=1)
+        assert_equal(add_3_1_ufunc(1, 2, 3), 6)
+        assert_equal(add_3_1_ufunc([1, 2], [3, 4], [5, 6]), [9, 12])
+
+        add_2_2_ufunc = np.frompyfunc(add_2_2, nin=2, nout=2)
+        assert_equal(add_2_2_ufunc(1, 2), (2, 3))
+        assert_equal(add_2_2_ufunc([1, 2], [3, 4]), ([2, 3], [4, 5]))
+
+        add_3_2_ufunc = np.frompyfunc(add_3_2, nin=3, nout=2)
+        assert_equal(add_3_2_ufunc(1, 2, 3), (4, 5))
+        assert_equal(add_3_2_ufunc([1, 2], [2, 3], [4, 5]), ([5, 7], [6, 8]))
+
+        add_4_1_ufunc = np.frompyfunc(add_4_1, nin=4, nout=1)
+        assert_equal(add_4_1_ufunc(1, 2, 3, 4), 10)
+        assert_equal(add_4_1_ufunc([1, 2], [2, 3], [4, 5], [6, 7]), ([13, 17]))
+
+        add_8_4_ufunc = np.frompyfunc(add_8_4, nin=8, nout=4)
+        assert_equal(add_8_4_ufunc(1, 2, 3, 4, 5, 6, 7, 8), (3, 7, 11, 15))
+        assert_equal(add_8_4_ufunc([1, 2], [3, 4], [5, 6], [7, 8],
+                                   [9, 10], [11, 12], [13, 14], [15, 16]),
+                     ([4, 6], [12, 14], [20, 22], [28, 30]))
+
+    def test_exception(self):
+        @partial(np.frompyfunc, nin=2, nout=1)
+        def div(a, b):
+            return a / b
+
+        with assert_raises(ZeroDivisionError):
+            div([1, 1, 1], [1, 1, 0])
+
+        @partial(np.frompyfunc, nin=4, nout=1)
+        def div(a, b, *args):
+            return a / b
+
+        with assert_raises(ZeroDivisionError):
+            div([1, 1, 1], [1, 1, 0])
 
     def test_identity(self):
         def mul(a, b):
